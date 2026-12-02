@@ -1,0 +1,14 @@
+#!/bin/bash
+# Installed command for Gemini Patcher. No files in the original chat are required.
+set -euo pipefail
+app_bundle='/Applications/Gemini Patcher.app'
+helper_script="$app_bundle/Contents/Resources/gemini-patcher.sh"
+if [[ ! -x "$app_bundle/Contents/MacOS/GeminiPatcher" || ! -f "$helper_script" ]]; then
+  printf 'Gemini Patcher не установлен в /Applications.\n' >&2
+  exit 1
+fi
+case "${1:-open}" in
+  open) exec /usr/bin/open "$app_bundle" ;;
+  status|apply|undo|--self-check) exec /bin/bash "$helper_script" "$@" ;;
+  *) printf 'Команды: gemini-patcher [open | status [--json] | apply | undo]\n' >&2; exit 1 ;;
+esac
