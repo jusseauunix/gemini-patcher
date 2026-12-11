@@ -31,8 +31,34 @@ relay_running() {
 }
 relay_addresses() { /usr/bin/dig @127.0.0.1 "$api_host" A +short +time=2 +tries=1 2>/dev/null | valid_addresses; }
 system_addresses() { /usr/bin/dscacheutil -q host -a name "$api_host" | /usr/bin/awk '$1=="ip_address:" {print $2}' | valid_addresses; }
+recovery_ip=31.58.216.201
+recovery_present() { /usr/bin/grep -Fq 'GEMINI-RECOVERY-20261211' /etc/hosts; }
+recovery_owned() {
+  [[ ! -L /etc/hosts ]] || return 1
+  local ag gem
+  ag="$(/usr/bin/awk '/^# BEGIN ANTIGRAVITY-BYPASS-RUSSIA$/,/^# END ANTIGRAVITY-BYPASS-RUSSIA$/' /etc/hosts)"
+  gem="$(/usr/bin/awk '/^# BEGIN GEMINI-RECOVERY-20261211$/,/^# END GEMINI-RECOVERY-20261211$/' /etc/hosts)"
+  [[ "$ag" == "# BEGIN ANTIGRAVITY-BYPASS-RUSSIA
+31.58.216.201 daily-cloudcode-pa.googleapis.com
+31.58.216.201 cloudcode-pa.googleapis.com
+31.58.216.201 generativelanguage.googleapis.com
+31.58.216.201 aicode.googleapis.com
+# END ANTIGRAVITY-BYPASS-RUSSIA" && "$gem" == "# BEGIN GEMINI-RECOVERY-20261211
+31.58.216.201 robinfrontend-pa.googleapis.com
+# END GEMINI-RECOVERY-20261211" ]]
+}
 collect_status() {
   patched=false; healthy=false; state=missing; message='Правило Gemini не установлено.'
+  if recovery_present; then
+    patched=true; state=conflict; message='Записи восстановления hosts изменены или конфликтуют с DNS-правилом.'
+    recovery_owned || return 0
+    [[ ! -e "$resolver_file" && ! -L "$resolver_file" ]] || return 0
+    state=dns_mismatch; message='Маршрут hosts установлен, но системный DNS использует другой адрес.'
+    if [[ "$(system_addresses)" == "$recovery_ip" ]]; then
+      healthy=true; state=ready; message='Маршрут восстановления hosts установлен и активен.'
+    fi
+    return 0
+  fi
   if ! owned_rule; then
     if [[ -e "$resolver_file" || -L "$resolver_file" ]]; then
       state=conflict; message='Найдено другое правило DNS. Оно сохранено без изменений.'
@@ -87,7 +113,27 @@ case "$action" in
   *) fail 'Команды: status [--json], apply, undo, open' ;;
 esac
 [[ "$(uname -s)" == Darwin ]] || fail 'Требуется macOS.'
+recovery_helper="$(cd -- "$(dirname -- "$0")" && pwd)/recover-google-ai-macos.sh"
+if recovery_present; then
+  if [[ "$action" == apply ]]; then
+    collect_status
+    if [[ "$healthy" == true ]]; then
+      step 100 'Маршрут восстановления hosts уже активен. Изменения не требуются.'
+      exit 0
+    fi
+  fi
+  [[ -f "$recovery_helper" && ! -L "$recovery_helper" ]] || fail 'Для изменения hosts-патча нужен recover-google-ai-macos.sh рядом с backend. Переустановите обновлённый Gemini Patcher.'
+  require_admin "$action"
+  exec /bin/bash "$recovery_helper" "$action"
+fi
+if [[ "$action" == apply && -f "$recovery_helper" && ! -L "$recovery_helper" ]]; then
+  require_admin "$action"
+  exec /bin/bash "$recovery_helper" apply
+fi
 require_admin "$action"
+if [[ "$action" == undo && -f "$recovery_helper" && ! -L "$recovery_helper" && -f /var/db/google-ai-recovery-20261211/state.json ]]; then
+  exec /bin/bash "$recovery_helper" undo
+fi
 step 5 'Проверка установленного правила'
 if [[ -e "$resolver_file" || -L "$resolver_file" ]]; then
   owned_rule || fail 'Найдено постороннее или изменённое правило DNS. Оно не перезаписано.'

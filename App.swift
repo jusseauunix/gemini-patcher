@@ -127,7 +127,7 @@ final class PatcherModel: ObservableObject {
         // Both values are shell-quoted, then the entire command is AppleScript-quoted.
         // The private temporary directory prevents another account replacing the log.
         let command = "/bin/bash " + shellQuote(script) + " " + shellQuote(action) + " > " + shellQuote(log.path) + " 2>&1"
-        let authorization = "do shell script " + appleScriptQuote(command) + " with administrator privileges with prompt " + appleScriptQuote("Gemini Patcher изменит только DNS-правило Gemini.")
+        let authorization = "do shell script " + appleScriptQuote(command) + " with administrator privileges with prompt " + appleScriptQuote("Gemini Patcher обновит маршруты Gemini и Antigravity.")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = runCommand("/usr/bin/osascript", ["-e", authorization])
             DispatchQueue.main.async {
@@ -139,7 +139,7 @@ final class PatcherModel: ObservableObject {
                 if result.code == 0 {
                     self.progress = 1
                     self.phase = action == "undo" ? "Патч снят" : "Патч применён"
-                    self.notice = action == "undo" ? "DNS-правило удалено." : "Готово. Если Gemini уже открыт, закройте и откройте его заново."
+                    self.notice = action == "undo" ? "Настройки восстановлены." : "Готово. Если Gemini уже открыт, закройте и откройте его заново."
                 } else if result.output.contains("(-128)") || result.output.contains("User canceled") || result.output.contains("User cancelled") {
                     self.phase = "Отменено"
                     self.notice = "Установка отменена. Настройки не изменялись."

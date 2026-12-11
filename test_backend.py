@@ -26,6 +26,8 @@ def shell(code):
 def status(path, running=True, relay="45.131.64.204", system="45.131.64.204"):
     result = shell("\n".join([
         "resolver_file=" + shlex.quote(str(path)),
+        "recovery_present() { return 1; }",
+        "recovery_owned() { return 1; }",
         "relay_running() { " + ("return 0" if running else "return 1") + "; }",
         "relay_addresses() { printf '%s\\n' " + shlex.quote(relay) + "; }",
         "system_addresses() { printf '%s\\n' " + shlex.quote(system) + "; }",
@@ -78,6 +80,24 @@ def main():
         assert target.read_text() == expected
         target.unlink()  # A dangling symlink must also be preserved and rejected.
         expect(resolver, "conflict")
+
+    # Missing Gemini marker must not bypass an existing recovery snapshot.
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        hosts, snapshot, resolver = root/"hosts", root/"state.json", root/"resolver"
+        hosts.write_text("127.0.0.1 localhost\n")
+        snapshot.write_text("{}")
+        helper = root/"recover-google-ai-macos.sh"
+        helper.write_text("#!/bin/bash\nprintf 'helper-refused-incomplete-blocks\\n'\nexit 1\n")
+        code = SOURCE.replace("/etc/hosts", shlex.quote(str(hosts))).replace("/var/db/google-ai-recovery-20261211/state.json", shlex.quote(str(snapshot)))
+        code = code.replace('\naction=', '\nrequire_admin() { return 0; }\nflush_dns() { return 0; }\nresolver_file='+shlex.quote(str(resolver))+'\naction=', 1)
+        script = root/"backend.sh"
+        script.write_text(code)
+        result = subprocess.run(["/bin/bash", str(script), "undo"], capture_output=True, text=True)
+        assert result.returncode == 1 and "helper-refused-incomplete-blocks" in result.stdout, result
+        snapshot.unlink()
+        result = subprocess.run(["/bin/bash", str(script), "undo"], capture_output=True, text=True)
+        assert result.returncode == 0 and "Патч снят" in result.stdout, result
 
     filtered = shell("printf '%s\\n' 45.131.64.204 127.0.0.1 0.1.1.1 999.1.1.1 224.1.1.1 garbage | valid_addresses")
     assert filtered == "45.131.64.204\n", filtered
